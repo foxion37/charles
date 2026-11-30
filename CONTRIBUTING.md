@@ -194,13 +194,9 @@ combined target content.
 extension suites with prepared fixtures, a 30-second per-test timeout on the root
 suite because the runner is slower, and the genuine Darwin arm64 headless
 consumer release on pushes to `main` and
-manual runs, never on pull requests) and
-**`test-windows`** (`windows-2025`: `check`, `typecheck`, `knip`, `lint:loc` and
-the three suites with the native OMP host fixture). Both run on every pull request
-and push to `main`, and a manual run can select one OS with `-f os=macos|windows`.
-These jobs are outside the release gate. Current headless consumer profiles
-cover Linux x64 and macOS arm64; Windows CI finds portability regressions
-rather than promising a Windows consumer build.
+manual runs, never on pull requests). It runs on every pull request and push to
+`main`, and on a manual run. The job is outside the release gate. Current
+headless consumer profiles cover Linux x64 and macOS arm64.
 
 OS-dependent behaviour belongs in the platform adapter, `src/platform/adapter.ts`
 with its per-OS implementations beside it in `src/platform/`, never in a caller
