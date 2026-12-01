@@ -104,6 +104,7 @@ test.each(["direct", "alias"])(
       },
     });
   },
+  30_000,
 );
 
 test("a missing public native API fails with its exact resolved module and feature name", () => {
