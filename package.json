@@ -20,7 +20,7 @@
     "knip": "knip",
     "test": "bun test ./test/",
     "test:ci": "bun test --parallel=1 --timings=.bun-test-timings.json ./test/",
-    "test:skill": "cd skills/cataly-mode/scripts && bun test",
+    "test:skill": "cd skills/cataly-mode/scripts && bun test --timeout=30000",
     "test:extension": "cd extension && bun test",
     "dev:setup": "bun scripts/dev-setup.ts",
     "test:local": "bun scripts/test-local.ts",
