@@ -192,7 +192,7 @@ combined target content.
 
 `cross-os.yml` runs **`test-macos`** (`macos-15`, arm64: the root, skill and
 extension suites with prepared fixtures, a 30-second per-test timeout on the root
-suite because the runner is slower, and the genuine Darwin arm64 headless
+and skill suites because the runner is slower, and the genuine Darwin arm64 headless
 consumer release on pushes to `main` and
 manual runs, never on pull requests). It runs on every pull request and push to
 `main`, and on a manual run. The job is outside the release gate. Current
