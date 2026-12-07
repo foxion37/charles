@@ -101,14 +101,20 @@ assert.equal(
   b.requirements.omp,
 );
 assert.equal(JSON.parse((await run("headless-status", [cli, "update", "status"])).stdout).installed.tag, b.tag);
+const stopHarness = () => run("fresh-harness-stop", [cli, "harness", "stop"]);
 try {
   await run("fresh-harness-up", [cli, "harness", "up"]);
   const { stdout } = await run("fresh-harness-status", [cli, "harness", "status"]);
   assert.match(stdout, /NATIVE lead headless:\S+ idle pid=\d+ session=\S+/);
   assert.match(stdout, /NATIVE duty headless:\S+ idle pid=\d+ session=\S+/);
-} finally {
-  await run("fresh-harness-stop", [cli, "harness", "stop"]);
+} catch (error) {
+  // A failed cleanup must never replace the failure that made cleanup necessary.
+  await stopHarness().catch((stopError: unknown) =>
+    console.error(stopError instanceof Error ? stopError.message : stopError),
+  );
+  throw error;
 }
+await stopHarness();
 await run("check-installed", [cli, "update", "check", "--from", dist]);
 await run("reinstall", [cli, "update", "install", "--from", dist]);
 await run("installed-native-bindings", [
