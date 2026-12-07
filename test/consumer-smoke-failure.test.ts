@@ -47,9 +47,20 @@ test("a huge stream is cut to its tail so the final error stays in the report", 
     "/log",
   );
   expect(report).toContain("big failed (code=1 signal=SIGKILL)");
-  expect(report).toContain("earlier chars omitted");
+  expect(report).toContain("earlier bytes omitted");
   expect(report).toContain("FINAL ERROR");
   expect(report.length).toBeLessThan(80_000);
+});
+
+test.each([
+  ["a 4-byte character whose UTF-16 pair straddles the cut", `x${"😀".repeat(40_000)}`],
+  ["a 3-byte character whose bytes straddle the cut", "€".repeat(30_000)],
+])("the cut never splits %s", (_name, stderr) => {
+  const report = failureReport("big", { argv: ["a"], cwd: "/", code: 1, signal: null, stdout: "", stderr }, "/log");
+  const shown = report.split("--- stderr ---\n")[1]!.split("\n--- end ---")[0]!.split("\n").slice(1).join("\n");
+  expect(report).not.toContain("\uFFFD");
+  expect(Buffer.byteLength(shown)).toBeLessThanOrEqual(64 * 1024);
+  expect(Buffer.byteLength(shown)).toBeGreaterThan(64 * 1024 - 4);
 });
 
 test("when harness up and stop both fail, the up error is thrown and the stop error is logged", async () => {
@@ -64,7 +75,7 @@ test("when harness up and stop both fail, the up error is thrown and the stop er
   );
 
   expect(error?.message).toBe("fresh-harness-up failed (2)");
-  expect(logged).toEqual(["fresh-harness-stop failed (2)"]);
+  expect(logged).toEqual(["harness stop also failed: fresh-harness-stop failed (2)"]);
 });
 
 test("a stop failure after a successful harness step still fails the run", async () => {

@@ -6,10 +6,14 @@ import { snapshot } from "./consumer-smoke-inspect.ts";
 import { currentNativeHost } from "./release-native.ts";
 
 const maxReportStream = 64 * 1024;
-const tail = (text: string) =>
-  text.length > maxReportStream
-    ? `[${text.length - maxReportStream} earlier chars omitted]\n${text.slice(-maxReportStream)}`
-    : text;
+/** The last 64 KiB of UTF-8, started on a character boundary so no multi-byte character is split. */
+const tail = (text: string) => {
+  const bytes = Buffer.from(text);
+  if (bytes.length <= maxReportStream) return text;
+  let start = bytes.length - maxReportStream;
+  while (start < bytes.length && (bytes[start]! & 0xc0) === 0x80) start++;
+  return `[${start} earlier bytes omitted]\n${bytes.subarray(start).toString()}`;
+};
 
 /** One block holding everything needed to diagnose a failed child from a CI log alone: command, exit, both streams. */
 export function failureReport(
@@ -43,7 +47,9 @@ export async function withHarnessCleanup(
   try {
     await body();
   } catch (error) {
-    await stop().catch((stopError: unknown) => log(stopError instanceof Error ? stopError.message : String(stopError)));
+    await stop().catch((stopError: unknown) =>
+      log(`harness stop also failed: ${stopError instanceof Error ? stopError.message : String(stopError)}`),
+    );
     throw error;
   }
   await stop();
@@ -143,7 +149,7 @@ export function createConsumerSmokeContext(rawOut: string, tar: string) {
     const log = join(out, "logs", `${++sequence}-${label}.json`);
     writeFileSync(log, `${JSON.stringify(result, null, 2)}\n`, { flag: "wx", mode: 0o600 });
     console.log(JSON.stringify({ label, argv, cwd, code, signal: child.signalCode, log }));
-    assert(options.allowFailure || code === 0, failureReport(label, result, log));
+    if (!options.allowFailure && code !== 0) assert.fail(failureReport(label, result, log));
     return result;
   }
   for (const [name, bytes] of Object.entries({
