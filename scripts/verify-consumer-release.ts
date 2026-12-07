@@ -4,7 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
 import { readArchive } from "../src/release/archive.ts";
 import { validateReleaseManifest } from "../src/release/manifest.ts";
-import { createConsumerSmokeContext } from "./consumer-smoke-context.ts";
+import { createConsumerSmokeContext, withHarnessCleanup } from "./consumer-smoke-context.ts";
 import { assertNativeExecutable, currentNativeHost, nativeHosts, nativeReleasePath } from "./release-native.ts";
 
 const { values } = parseArgs({
@@ -101,14 +101,15 @@ assert.equal(
   b.requirements.omp,
 );
 assert.equal(JSON.parse((await run("headless-status", [cli, "update", "status"])).stdout).installed.tag, b.tag);
-try {
-  await run("fresh-harness-up", [cli, "harness", "up"]);
-  const { stdout } = await run("fresh-harness-status", [cli, "harness", "status"]);
-  assert.match(stdout, /NATIVE lead headless:\S+ idle pid=\d+ session=\S+/);
-  assert.match(stdout, /NATIVE duty headless:\S+ idle pid=\d+ session=\S+/);
-} finally {
-  await run("fresh-harness-stop", [cli, "harness", "stop"]);
-}
+await withHarnessCleanup(
+  async () => {
+    await run("fresh-harness-up", [cli, "harness", "up"]);
+    const { stdout } = await run("fresh-harness-status", [cli, "harness", "status"]);
+    assert.match(stdout, /NATIVE lead headless:\S+ idle pid=\d+ session=\S+/);
+    assert.match(stdout, /NATIVE duty headless:\S+ idle pid=\d+ session=\S+/);
+  },
+  () => run("fresh-harness-stop", [cli, "harness", "stop"]),
+);
 await run("check-installed", [cli, "update", "check", "--from", dist]);
 await run("reinstall", [cli, "update", "install", "--from", dist]);
 await run("installed-native-bindings", [

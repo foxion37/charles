@@ -5,6 +5,56 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { snapshot } from "./consumer-smoke-inspect.ts";
 import { currentNativeHost } from "./release-native.ts";
 
+const maxReportStream = 64 * 1024;
+/** The last 64 KiB of UTF-8, started on a character boundary so no multi-byte character is split. */
+const tail = (text: string) => {
+  const bytes = Buffer.from(text);
+  if (bytes.length <= maxReportStream) return text;
+  let start = bytes.length - maxReportStream;
+  while (start < bytes.length && (bytes[start]! & 0xc0) === 0x80) start++;
+  return `[${start} earlier bytes omitted]\n${bytes.subarray(start).toString()}`;
+};
+
+/** One block holding everything needed to diagnose a failed child from a CI log alone: command, exit, both streams. */
+export function failureReport(
+  label: string,
+  result: {
+    argv: string[];
+    cwd: string;
+    code: number | null;
+    signal: string | number | null;
+    stdout: string;
+    stderr: string;
+  },
+  log: string,
+): string {
+  return [
+    `${label} failed (code=${result.code}${result.signal ? ` signal=${result.signal}` : ""}); evidence: ${log}`,
+    `command: ${result.argv.map((arg) => JSON.stringify(arg)).join(" ")}`,
+    `cwd: ${result.cwd}`,
+    `--- stdout ---\n${tail(result.stdout)}`,
+    `--- stderr ---\n${tail(result.stderr)}`,
+    "--- end ---",
+  ].join("\n");
+}
+
+/** Runs the harness step; a failed cleanup must never replace the failure that made cleanup necessary. */
+export async function withHarnessCleanup(
+  body: () => Promise<void>,
+  stop: () => Promise<unknown>,
+  log: (message: string) => void = console.error,
+): Promise<void> {
+  try {
+    await body();
+  } catch (error) {
+    await stop().catch((stopError: unknown) =>
+      log(`harness stop also failed: ${stopError instanceof Error ? stopError.message : String(stopError)}`),
+    );
+    throw error;
+  }
+  await stop();
+}
+
 /** All writes and all child selections belong to one previously nonexistent namespace. */
 export function createConsumerSmokeContext(rawOut: string, tar: string) {
   const out = join(realpathSync(dirname(rawOut)), basename(rawOut));
@@ -99,7 +149,7 @@ export function createConsumerSmokeContext(rawOut: string, tar: string) {
     const log = join(out, "logs", `${++sequence}-${label}.json`);
     writeFileSync(log, `${JSON.stringify(result, null, 2)}\n`, { flag: "wx", mode: 0o600 });
     console.log(JSON.stringify({ label, argv, cwd, code, signal: child.signalCode, log }));
-    assert(options.allowFailure || code === 0, `${label} failed (${code}); evidence: ${log}`);
+    if (!options.allowFailure && code !== 0) assert.fail(failureReport(label, result, log));
     return result;
   }
   for (const [name, bytes] of Object.entries({
