@@ -34,6 +34,21 @@ export function failureReport(
   ].join("\n");
 }
 
+/** Runs the harness step; a failed cleanup must never replace the failure that made cleanup necessary. */
+export async function withHarnessCleanup(
+  body: () => Promise<void>,
+  stop: () => Promise<unknown>,
+  log: (message: string) => void = console.error,
+): Promise<void> {
+  try {
+    await body();
+  } catch (error) {
+    await stop().catch((stopError: unknown) => log(stopError instanceof Error ? stopError.message : String(stopError)));
+    throw error;
+  }
+  await stop();
+}
+
 /** All writes and all child selections belong to one previously nonexistent namespace. */
 export function createConsumerSmokeContext(rawOut: string, tar: string) {
   const out = join(realpathSync(dirname(rawOut)), basename(rawOut));

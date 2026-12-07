@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createConsumerSmokeContext, failureReport } from "../scripts/consumer-smoke-context.ts";
+import { createConsumerSmokeContext, failureReport, withHarnessCleanup } from "../scripts/consumer-smoke-context.ts";
 
 const roots: string[] = [];
 const path = process.env["PATH"];
@@ -50,4 +50,32 @@ test("a huge stream is cut to its tail so the final error stays in the report", 
   expect(report).toContain("earlier chars omitted");
   expect(report).toContain("FINAL ERROR");
   expect(report.length).toBeLessThan(80_000);
+});
+
+test("when harness up and stop both fail, the up error is thrown and the stop error is logged", async () => {
+  const logged: string[] = [];
+  const error = await withHarnessCleanup(
+    () => Promise.reject(new Error("fresh-harness-up failed (2)")),
+    () => Promise.reject(new Error("fresh-harness-stop failed (2)")),
+    (message) => logged.push(message),
+  ).then(
+    () => undefined,
+    (e: unknown) => e as Error,
+  );
+
+  expect(error?.message).toBe("fresh-harness-up failed (2)");
+  expect(logged).toEqual(["fresh-harness-stop failed (2)"]);
+});
+
+test("a stop failure after a successful harness step still fails the run", async () => {
+  const error = await withHarnessCleanup(
+    () => Promise.resolve(),
+    () => Promise.reject(new Error("fresh-harness-stop failed (2)")),
+    () => {},
+  ).then(
+    () => undefined,
+    (e: unknown) => e as Error,
+  );
+
+  expect(error?.message).toBe("fresh-harness-stop failed (2)");
 });
