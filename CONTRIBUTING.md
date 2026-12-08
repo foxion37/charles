@@ -190,12 +190,15 @@ Automatic CI runs in two workflows. `ci.yml` holds the release gate and requires
 exactly **`check`** on Linux; it must pass on the reviewed head and actual
 combined target content.
 
-`cross-os.yml` runs **`test-macos`** (`macos-15`, arm64: the root, skill and
+`cross-os.yml` runs **`macos / test-macos`** (`macos-latest`, arm64: the root, skill and
 extension suites with prepared fixtures, a 30-second per-test timeout on the root
 and skill suites because the runner is slower, and the genuine Darwin arm64 headless
 consumer release on pushes to `main` and
-manual runs, never on pull requests). It runs on every pull request and push to
-`main`, and on a manual run. The job is outside the release gate. Current
+manual runs, never on pull requests). The job body lives in the reusable workflow
+`cross-os-run.yml`, which takes the runner label and whether to run the consumer
+release. `cross-os.yml` runs on every pull request and push to `main`, and on a
+manual run; `cross-os-macos15.yml` is a manual-only run of the same job on
+`macos-15`. The job is outside the release gate. Current
 headless consumer profiles cover Linux x64 and macOS arm64.
 
 OS-dependent behaviour belongs in the platform adapter, `src/platform/adapter.ts`

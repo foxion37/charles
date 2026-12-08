@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Cross-OS CI runs its macOS job on `macos-latest` instead of `macos-15`. The job body moves to the reusable `.github/workflows/cross-os-run.yml`, so the pull request check is now named `macos / test-macos`, and the new manual-only `.github/workflows/cross-os-macos15.yml` (`cross-os (macOS 15)`) runs the same job on `macos-15`. The Linux release gate in `ci.yml` is unchanged.
+
 - Remove the Windows `test-windows` job from `.github/workflows/cross-os.yml`. Cross-OS CI keeps `test-macos` on `macos-15`, and the manual-run `os` input of `workflow_dispatch` is removed with it; the Linux release gate in `ci.yml` is unchanged.
 
 - **BREAKING:** Remove Telegram intake on Windows. `cataly inbound telegram` now exits 1 on Windows with `Telegram intake is not supported on Windows`, before it contacts Telegram or touches its cursor. The Windows cursor store (private owner ACL and per-bot lease) is gone; Telegram send and the rest of Windows support are unchanged.
