@@ -1,0 +1,54 @@
+name: cross-os rerun
+
+# The macOS arm64 hosted pool sometimes never assigns a runner: the job is cancelled after 15 minutes with zero steps,
+# so no step-level retry can help. This workflow watches cross-os runs and reruns the unassigned jobs, at most twice.
+on:
+  workflow_run:
+    workflows: ["cross-os"]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  rerun:
+    # Runs on Linux so the retry never occupies the macOS queue it is waiting on.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ github.event.workflow_run.conclusion != 'success' }}
+    steps:
+      - name: Rerun jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          echo "run_id=$RUN_ID attempt=$ATTEMPT"
+          # A rerun completes as a new attempt and triggers this workflow again: the attempt cap is the loop guard.
+          # Attempts 1 and 2 may be retried, so a run is attempted at most 3 times.
+          if [ "$ATTEMPT" -ge 3 ]; then
+            echo "retry limit reached (attempt=$ATTEMPT), stopping"
+            exit 0
+          fi
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs")
+          # Candidates: cancelled, zero steps, no runner name.
+          candidates=$(echo "$jobs" | jq -c '[.jobs[] | select(.conclusion == "cancelled") | select((.steps | length) == 0) | select((.runner_name // "") == "")]')
+          # A queued job superseded by a newer run (concurrency) or cancelled by a person looks the same, so also
+          # require the check-run annotation GitHub writes when it gives up assigning a hosted runner.
+          nonassigned=0
+          for url in $(echo "$candidates" | jq -r '.[].check_run_url'); do
+            if gh api "$url/annotations" --jq 'any(.[]; .message | test("not acquired by Runner"))' | grep -qx true; then
+              nonassigned=$((nonassigned + 1))
+            fi
+          done
+          total=$(echo "$jobs" | jq '.jobs | length')
+          echo "total_jobs=$total candidates=$(echo "$candidates" | jq 'length') nonassigned=$nonassigned"
+          if [ "$nonassigned" -eq 0 ]; then
+            echo "no runner-assignment failure, not retrying (a real failure needs a person)"
+            exit 0
+          fi
+          echo "runner was never assigned, rerunning failed jobs"
+          gh run rerun "$RUN_ID" -R "$REPO" --failed
