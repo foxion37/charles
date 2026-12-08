@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: cross-os-macos15-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   macos15:
     uses: ./.github/workflows/cross-os-run.yml
