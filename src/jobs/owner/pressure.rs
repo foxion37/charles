@@ -33,6 +33,8 @@ pub(crate) struct Sample {
     pub(crate) memory_free_percent: Option<f64>,
     pub(crate) headroom: Headroom,
     pub(crate) disk_free_gb: Option<f64>,
+    /// Size of the checked file system in GB; sets the default disk floor.
+    pub(crate) disk_total_gb: Option<f64>,
 }
 
 /// Takes one sample.
@@ -43,14 +45,15 @@ pub(crate) async fn sample(disk_path: &Path) -> Sample {
         .await
         .ok()
         .and_then(|m| HostMemory::from(m).free_percent());
-    let disk_free_gb = host::disk(disk_path)
-        .ok()
-        .map(|d| HostDisk::from(d).free_gb());
+    let disk = host::disk(disk_path).ok().map(HostDisk::from);
+    let disk_free_gb = disk.as_ref().map(HostDisk::free_gb);
+    let disk_total_gb = disk.as_ref().map(HostDisk::total_gb);
     Sample {
         load_percent,
         memory_free_percent,
         headroom: headroom(),
         disk_free_gb,
+        disk_total_gb,
     }
 }
 
@@ -71,6 +74,33 @@ const fn headroom() -> Headroom {
 }
 
 /// The file system the disk check reads: the configured path, else home, else `/`.
+/// Largest default disk floor, in GB.
+pub(crate) const DEFAULT_DISK_FLOOR_GB: f64 = 200.0;
+/// Default disk floor as a share of the disk: the dashboard warns at 85 % used.
+pub(crate) const DEFAULT_DISK_FLOOR_SHARE: f64 = 0.15;
+
+/// Free disk below this, in GB, is low: `min_free_disk_gb` when set, else 15 % of the disk at
+/// most 200 GB (200 GB when the size is unknown).
+#[allow(clippy::cast_precision_loss)]
+pub(crate) fn disk_floor_gb(p: &Pressure, total_gb: Option<f64>) -> f64 {
+    p.min_free_disk_gb.map_or_else(
+        || {
+            total_gb.map_or(DEFAULT_DISK_FLOOR_GB, |t| {
+                (t * DEFAULT_DISK_FLOOR_SHARE).min(DEFAULT_DISK_FLOOR_GB)
+            })
+        },
+        |n| n as f64,
+    )
+}
+
+/// The disk floor of the file system `p` checks, read now.
+pub(crate) fn current_disk_floor_gb(p: &Pressure) -> f64 {
+    let total = host::disk(&disk_path(p))
+        .ok()
+        .map(|d| crate::proto::HostDisk::from(d).total_gb());
+    disk_floor_gb(p, total)
+}
+
 pub(crate) fn disk_path(p: &Pressure) -> PathBuf {
     p.disk_path
         .clone()
@@ -93,7 +123,7 @@ pub(super) async fn tick(t: &mut Tick<'_>, p: &Pressure) -> Result<(), String> {
 /// What is low on the host, kept in the job's memory (`host`/`low`) as `disk,memory`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Low {
-    /// Free disk below `min_free_disk_gb`, or unknown.
+    /// Free disk below the disk floor, or unknown.
     pub(crate) disk: bool,
     /// Free memory or container headroom below `min_free_memory`, or unknown.
     pub(crate) memory: bool,
@@ -117,9 +147,8 @@ impl Low {
             Headroom::NoLimit => false,
             Headroom::Unknown => true,
         };
-        #[allow(clippy::cast_precision_loss)]
         let disk_line =
-            p.min_free_disk_gb as f64 + if was.disk { DISK_CLEAR_MARGIN_GB } else { 0.0 };
+            disk_floor_gb(p, s.disk_total_gb) + if was.disk { DISK_CLEAR_MARGIN_GB } else { 0.0 };
         Self {
             disk: s.disk_free_gb.is_none_or(|d| d < disk_line),
             memory: headroom || s.memory_free_percent.is_none_or(|m| m < memory_line),
@@ -177,7 +206,10 @@ fn evaluate(t: &mut Tick<'_>, p: &Pressure, s: &Sample, health: bool) {
         t.emit(
             Emit::new(EventKind::HostLow, Severity::Warning, true, "host")
                 .with("cause", low.name())
-                .with("detail", super::health::host_detail(low, p)),
+                .with(
+                    "detail",
+                    super::health::host_detail(low, p, disk_floor_gb(p, s.disk_total_gb)),
+                ),
         );
     } else if !low.any() && told {
         t.memory.clear("host", "alert");
@@ -199,7 +231,7 @@ mod tests {
     fn limits() -> Pressure {
         Pressure {
             min_free_memory: 12,
-            min_free_disk_gb: 30,
+            min_free_disk_gb: Some(30),
             disk_path: None,
         }
     }
@@ -210,6 +242,7 @@ mod tests {
             memory_free_percent: Some(60.0),
             headroom: Headroom::NoLimit,
             disk_free_gb: Some(200.0),
+            disk_total_gb: Some(1000.0),
         }
     }
 
@@ -322,6 +355,47 @@ mod tests {
         assert!(at(97.0), "still inside the margin");
         assert!(!at(98.0), "clears at 98%");
         assert!(!at(99.5));
+    }
+
+    /// Unset, the disk floor is 15 % of the disk, at most 200 GB; a set value wins.
+    #[test]
+    fn the_default_disk_floor_follows_the_disk_size() {
+        let unset = Pressure {
+            min_free_disk_gb: None,
+            ..limits()
+        };
+        let low = |p: &Pressure, total: f64, free: f64| {
+            let s = Sample {
+                disk_free_gb: Some(free),
+                disk_total_gb: Some(total),
+                ..good()
+            };
+            Low::of(&s, p, Low::default()).disk
+        };
+        assert!((disk_floor_gb(&unset, Some(229.0)) - 34.35).abs() < 1e-9);
+        assert!(!low(&unset, 229.0, 70.0), "small disk with 70 GB free");
+        assert!(low(&unset, 229.0, 20.0), "small disk with 20 GB free");
+        assert!((disk_floor_gb(&unset, Some(2000.0)) - 200.0).abs() < f64::EPSILON);
+        assert!(low(&unset, 2000.0, 150.0), "big disk keeps 200 GB");
+        assert!(!low(&unset, 2000.0, 250.0));
+        assert!((disk_floor_gb(&unset, None) - 200.0).abs() < f64::EPSILON);
+        let set = Pressure {
+            min_free_disk_gb: Some(100),
+            ..limits()
+        };
+        assert!(low(&set, 229.0, 70.0), "a set floor wins on a small disk");
+        assert!(!low(&set, 2000.0, 150.0), "a set floor wins on a big disk");
+        assert_eq!(
+            crate::jobs::owner::health::host_detail(
+                Low {
+                    disk: true,
+                    memory: false
+                },
+                &unset,
+                disk_floor_gb(&unset, Some(229.0)),
+            ),
+            "free disk below 34 GB"
+        );
     }
 
     #[test]

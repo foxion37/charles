@@ -536,6 +536,12 @@ impl HostMemory {
 }
 
 impl HostDisk {
+    /// Size in GB.
+    #[allow(clippy::cast_precision_loss)]
+    pub(crate) fn total_gb(&self) -> f64 {
+        self.total as f64 / 1e9
+    }
+
     /// Free space in GB.
     #[allow(clippy::cast_precision_loss)]
     pub(crate) fn free_gb(&self) -> f64 {

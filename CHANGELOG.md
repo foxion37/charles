@@ -4,6 +4,9 @@
 
 ### Changes
 
+- The `pressure` job's disk floor, when `min_free_disk_gb` is unset, is 15 % of the checked disk
+  at most 200 GB (was a fixed 16 GB), and the `host` check names the floor in use. A set
+  `min_free_disk_gb` still applies.
 - `cataly status stats --json` shows where an answer's time goes, per relay (`discord_answer`,
   `telegram_answer`, `slack_answer`): one read of the waiting answers, one lookup of the room an
   answer goes to, one part's post, and an answer stored to its first part's post stored. Nothing

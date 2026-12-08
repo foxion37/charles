@@ -108,8 +108,8 @@ pub(crate) struct Items {
 pub(crate) struct Pressure {
     /// Free memory or container headroom below this share, in percent, is low.
     pub(crate) min_free_memory: u32,
-    /// Free disk below this, in GB, is low.
-    pub(crate) min_free_disk_gb: u64,
+    /// Free disk below this, in GB, is low. Unset: 15 % of the disk, at most 200 GB.
+    pub(crate) min_free_disk_gb: Option<u64>,
     /// The file system checked for disk space; default the home directory.
     pub(crate) disk_path: Option<PathBuf>,
 }
@@ -118,7 +118,7 @@ impl Default for Pressure {
     fn default() -> Self {
         Self {
             min_free_memory: 10,
-            min_free_disk_gb: 16,
+            min_free_disk_gb: None,
             disk_path: None,
         }
     }
@@ -126,7 +126,7 @@ impl Default for Pressure {
 
 /// Percentage points free memory must rise above `min_free_memory` before low memory clears.
 pub(crate) const MEMORY_CLEAR_MARGIN: f64 = 5.0;
-/// GB free disk must rise above `min_free_disk_gb` before low disk clears.
+/// GB free disk must rise above the disk floor before low disk clears.
 pub(crate) const DISK_CLEAR_MARGIN_GB: f64 = 8.0;
 
 /// The pressure job's settings of the removed load notices and session maximum: accepted and
@@ -469,7 +469,7 @@ fn pressure(
         min_free_disk_gb: s
             .integer(errors, "min_free_disk_gb", 0, 1_000_000)
             .and_then(|n| u64::try_from(n).ok())
-            .unwrap_or(d.min_free_disk_gb),
+            .or(d.min_free_disk_gb),
         disk_path,
     }
 }
@@ -614,7 +614,7 @@ patterns = ['\d{4}-\d{2}', '(?i)secret', '\bkey\s*=\s*\w+']
         let Work::Owner(super::Owner::Pressure(p)) = &c.jobs["host"].work else {
             panic!("pressure kind");
         };
-        assert_eq!(p.min_free_disk_gb, 7);
+        assert_eq!(p.min_free_disk_gb, Some(7));
         assert_eq!(
             c.retired,
             [

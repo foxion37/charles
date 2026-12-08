@@ -1275,13 +1275,13 @@ is below its floor, or unreadable. The `health` job's `host` check reports that 
 and its end once as `host.cleared`; when no `health` job is enabled, the pressure job sends those
 two events itself. The ops panel shows the load, memory and disk as numbers. Low memory clears once
 free memory is 5 percentage points above `min_free_memory` (half the room left above a floor
-higher than 90), low disk once free disk is 8 GB above `min_free_disk_gb`, so a value near a floor
+higher than 90), low disk once free disk is 8 GB above the disk floor, so a value near a floor
 does not flip it every tick. Neither floor gates session starts.
 
 | Key | Type | Default | Allowed | What it does |
 |---|---|---|---|---|
 | `min_free_memory` | integer | `10` | 0–100 | Free memory (and container headroom) share, in percent, below which memory is low. |
-| `min_free_disk_gb` | integer | `16` | 0–1000000 | Free disk in GB below which disk is low. |
+| `min_free_disk_gb` | integer | 15 % of the disk, at most `200` | 0–1000000 | Free disk in GB below which disk is low. Unset, the floor follows the disk size (200 GB when the size is unreadable); the `host` check names the floor in use. |
 | `disk_path` | string | your home folder | absolute path | File system checked for disk space. |
 
 No longer used: `alert_load`, `ready_load` and `max_sessions` (the load notices, the ready and busy

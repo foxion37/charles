@@ -253,7 +253,11 @@ async fn checks_and_host(ctx: &Ctx) -> Result<(Vec<Check>, Low), JobsError> {
     }
     let mut host = Low::default();
     if let Some((low, p)) = host_low(ctx, &config).await? {
-        out.push(host_check(low, &p));
+        out.push(host_check(
+            low,
+            &p,
+            super::pressure::current_disk_floor_gb(&p),
+        ));
         host = low;
     }
     for job in config.jobs.values() {
@@ -287,23 +291,23 @@ async fn host_low(ctx: &Ctx, config: &Config) -> Result<Option<(Low, Pressure)>,
     Ok(Some((low, p)))
 }
 
-fn host_check(low: Low, p: &Pressure) -> Check {
+fn host_check(low: Low, p: &Pressure, disk_floor_gb: f64) -> Check {
     if !low.any() {
         return check(HOST, "ok", "enough free memory and disk", None);
     }
     check(
         HOST,
         "warn",
-        host_detail(low, p),
+        host_detail(low, p, disk_floor_gb),
         Some("free some memory or disk; the ops panel shows the numbers"),
     )
 }
 
 /// What is short on a low host, against the pressure job's lines.
-pub(super) fn host_detail(low: Low, p: &Pressure) -> String {
+pub(super) fn host_detail(low: Low, p: &Pressure, disk_floor_gb: f64) -> String {
     let mut short = Vec::new();
     if low.disk {
-        short.push(format!("free disk below {} GB", p.min_free_disk_gb));
+        short.push(format!("free disk below {disk_floor_gb:.0} GB"));
     }
     if low.memory {
         short.push(format!("free memory below {}%", p.min_free_memory));
